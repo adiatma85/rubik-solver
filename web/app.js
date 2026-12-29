@@ -105,6 +105,7 @@ function load(stickers, source) {
 
 // Shows the cube after `n` turns, and explains the turn that comes next.
 function show(n) {
+  n = Math.min(n, turns.length)
   at = n
   cube.rest()
   cube.paint(states[n])
@@ -163,9 +164,10 @@ function finish() {
   if (!motion) return
   cancelAnimationFrame(motion.frame)
   clearTimeout(motion.timer)
-  const { target } = motion
+  const { target, done } = motion
   motion = null
-  show(target)
+  if (done) done()
+  else show(target)
 }
 
 function stop() {
@@ -174,8 +176,54 @@ function stop() {
   else if (states.length) show(at)
 }
 
+// Scrambles a solved cube on screen, then plays the solution. Any control skips the scrambling.
+let shuffled = null
+$('shuffle').onclick = () => {
+  stop()
+  let s = Uint8Array.from({ length: 54 }, (_, i) => i / 9 | 0)
+  const moves = []
+  while (moves.length < 25) {
+    const m = Math.random() * 18 | 0
+    // Turning the same side twice running would waste a turn.
+    if (!moves.length || (m / 3 | 0) !== (moves.at(-1) / 3 | 0)) moves.push(m)
+  }
+  const path = [s]
+  for (const m of moves) path.push(s = turned(s, m))
+  motion = { done: () => { shuffled = s; load(s, 'Shuffled cube') } }
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return finish()
+
+  $('source').textContent = 'Shuffling…'
+  $('stage-title').textContent = 'Shuffling'
+  $('explain').textContent = `${moves.length} random turns.`
+  $('recipe').replaceChildren()
+  $('spoken').textContent = ''
+  $('scrub').value = 0
+  $('play').textContent = 'Play'
+  for (const id of ['play', 'next']) $(id).disabled = false
+  const start = performance.now(), time = 120
+  let drawn = -1
+  const frame = now => {
+    const n = Math.floor(Math.max(0, now - start) / time)
+    if (n >= moves.length) {
+      finish()
+      playing = true
+      $('play').textContent = 'Pause'
+      return go(1)
+    }
+    if (n !== drawn) {
+      cube.rest()
+      cube.paint(path[n])
+      drawn = n
+    }
+    cube.pose(moves[n], (now - start) / time % 1)
+    motion.frame = requestAnimationFrame(frame)
+  }
+  motion.frame = requestAnimationFrame(frame)
+}
+
 $('play').onclick = () => {
   if (playing) return stop()
+  if (motion) finish()
   if (at === turns.length) show(0)
   playing = true
   $('play').textContent = 'Pause'
@@ -255,6 +303,7 @@ function refresh() {
 }
 
 function explainReading() {
+  shuffled = null
   const lost = photos.filter(p => !p.found).length
   if (reading.status === 0) {
     const several = reading.cubes.length > 1
@@ -354,7 +403,7 @@ $('example').onclick = async () => {
     addFiles(await Promise.all([1, 2, 3, 4, 5, 6].map(async n => (await fetch(`example/${n}.jpg`)).blob())))
   } catch { say('The example photos could not be loaded.') }
 }
-$('clear').onclick = () => { photos.fill(null); fixed.fill(LOOSE); refresh(); sample() }
+$('clear').onclick = () => { shuffled = null; photos.fill(null); fixed.fill(LOOSE); refresh(); sample() }
 for (const type of ['dragover', 'dragleave', 'drop']) addEventListener(type, e => {
   e.preventDefault()
   $('photos').classList.toggle('over', type === 'dragover')
@@ -439,7 +488,9 @@ async function useEngine(name) {
   engine = await loadEngine(name)
   document.querySelector(`#engines [value=${name}]`).checked = true
   try { localStorage.engine = name } catch {}
-  if (photos.some(Boolean)) refresh()
+  if (motion) finish()
+  if (shuffled) load(shuffled, 'Shuffled cube')
+  else if (photos.some(Boolean)) refresh()
   else sample()
 }
 $('engines').onchange = e => useEngine(e.target.value).catch(() => say(`The ${ENGINES[e.target.value]} engine could not be loaded.`))
