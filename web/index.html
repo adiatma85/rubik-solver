@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rubik's cube from photos</title>
+<meta name="description" content="Take six photos of a Rubik's cube and follow an animated, beginner-friendly solution.">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 9 9'><rect width='9' height='9' rx='1.5' fill='%23111'/><path fill='%23ffd500' d='M1 1h2v2H1zM6 4h2v2H6z'/><path fill='%23009b48' d='M4 1h2v2H4zM1 6h2v2H1z'/><path fill='%23ff5800' d='M6 1h2v2H6zM4 4h2v2H4z'/><path fill='%23fff' d='M1 4h2v2H1zM6 6h2v2H6z'/><path fill='%230a6ad6' d='M4 6h2v2H4z'/></svg>">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;500;700&display=swap">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <h1>Rubik's cube from photos</h1>
+  <fieldset id="engines">
+    <legend>Solved by</legend>
+    <label><input type="radio" name="engine" value="rust"><span>Rust</span></label>
+    <label><input type="radio" name="engine" value="blood"><span>Blood</span></label>
+  </fieldset>
+</header>
+
+<main>
+  <section id="photos" aria-labelledby="photos-title">
+    <h2 id="photos-title">Your six photos</h2>
+    <p>Hold the cube with <b>yellow on top</b> and photograph each side straight on. Your photos stay on this device.</p>
+    <ol id="slots"></ol>
+    <div class="row">
+      <label class="button" for="files">Add photos</label>
+      <input type="file" id="files" accept="image/*" multiple>
+      <button id="example" class="quiet">Use example photos</button>
+      <button id="clear" class="quiet" hidden>Start over</button>
+    </div>
+    <p id="status" role="status"></p>
+    <div id="choices" hidden></div>
+  </section>
+
+  <section id="player" aria-labelledby="stage-title">
+    <div id="scene"><div id="cube"></div></div>
+    <div class="row view">
+      <span id="source"></span>
+      <button id="flip" class="quiet">See the back</button>
+    </div>
+    <div class="now">
+      <h2 id="stage-title"></h2>
+      <p id="explain"></p>
+      <div id="recipe" aria-label="Turns in this step"></div>
+      <p id="spoken"></p>
+    </div>
+    <input type="range" id="scrub" min="0" value="0" aria-label="Position in the solution">
+    <div class="row controls">
+      <button id="back" aria-label="Previous turn">Back</button>
+      <button id="play" class="main">Play</button>
+      <button id="next" aria-label="Next turn">Next</button>
+      <label class="speed">Speed
+        <select id="speed"><option value="1100">Slow</option><option value="600" selected>Normal</option><option value="250">Fast</option></select>
+      </label>
+    </div>
+  </section>
+
+  <section id="stages" aria-labelledby="stages-title">
+    <h2 id="stages-title">Seven stages</h2>
+    <p>Every cube is solved the same way, one goal at a time. Choose a stage to jump to it.</p>
+    <ol id="stage-list"></ol>
+  </section>
+
+  <section id="notation" aria-labelledby="notation-title">
+    <h2 id="notation-title">Reading the turns</h2>
+    <p>A letter names the side to turn: <b>U</b> top, <b>D</b> bottom, <b>F</b> front, <b>B</b> back, <b>L</b> left, <b>R</b> right. Alone it means a quarter turn clockwise, as if you were looking straight at that side. <b>R'</b> is anticlockwise and <b>R2</b> is a half turn.</p>
+  </section>
+</main>
+
+<dialog id="editor" aria-labelledby="editor-title">
+  <h2 id="editor-title">Check this photo</h2>
+  <p>Drag the corners onto the cube's corners. To fix a colour, choose the sticker, then the right colour.</p>
+  <div id="stage-photo"><canvas id="photo"></canvas><svg id="overlay"></svg></div>
+  <div id="palette" role="group" aria-label="Colour of the chosen sticker"></div>
+  <div class="row">
+    <button id="done" class="main">Done</button>
+    <label class="button quiet" for="replace">Replace photo</label>
+    <input type="file" id="replace" accept="image/*">
+  </div>
+</dialog>
+
+<footer>Example photos are from <a href="https://github.com/dwalton76/rubiks-cube-tracker">rubiks-cube-tracker</a> by Daniel Walton, MIT licence.</footer>
+<script type="module" src="app.js"></script>
+</body>
+</html>

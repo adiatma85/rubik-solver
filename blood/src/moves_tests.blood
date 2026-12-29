@@ -1,0 +1,22 @@
+namespace cube
+
+test "four quarter turns change nothing" {
+    for f in 0..6 {
+        let s: [u8; 54] = solved()
+        for _i in 0..4 { apply(mut s, turn(f.to_u8(), 0)) }
+        assert is_solved(s)
+        apply(mut s, turn(f.to_u8(), 0))
+        assert !is_solved(s)
+        apply(mut s, turn(f.to_u8(), 2))
+        assert is_solved(s)
+    }
+}
+
+test "R U R' U' has order six" {
+    let s: [u8; 54] = solved()
+    for i in 0..6 {
+        apply(mut s, turn(R, 0)); apply(mut s, turn(U, 0))
+        apply(mut s, turn(R, 2)); apply(mut s, turn(U, 2))
+        assert is_solved(s) == (i == 5)
+    }
+}

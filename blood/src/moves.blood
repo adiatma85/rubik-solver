@@ -1,0 +1,62 @@
+/// The cube as 54 stickers, and the 18 face turns.
+///
+/// Stickers are numbered face by face in the order U R F D L B, each face read left to right,
+/// top to bottom, as it looks when you unfold the cube. Sticker `f * 9 + 4` is the centre of
+/// face `f`, and a sticker's value is the face it belongs to when solved (0..5).
+namespace cube
+
+pub const U: u8 = 0
+pub const R: u8 = 1
+pub const F: u8 = 2
+pub const D: u8 = 3
+pub const L: u8 = 4
+pub const B: u8 = 5
+
+/// For each face, the twelve stickers around it, in the order a clockwise turn pushes them:
+/// each group of three moves onto the next group.
+const RINGS: [[u8; 12]; 6] = [
+    [18, 19, 20, 36, 37, 38, 45, 46, 47, 9, 10, 11],
+    [20, 23, 26, 2, 5, 8, 51, 48, 45, 29, 32, 35],
+    [6, 7, 8, 9, 12, 15, 29, 28, 27, 44, 41, 38],
+    [24, 25, 26, 15, 16, 17, 51, 52, 53, 42, 43, 44],
+    [18, 21, 24, 27, 30, 33, 53, 50, 47, 0, 3, 6],
+    [2, 1, 0, 36, 39, 42, 33, 34, 35, 17, 14, 11],
+]
+
+/// Where each sticker of a face lands on that face after a clockwise turn.
+const SPIN: [u8; 9] = [2, 5, 8, 1, 4, 7, 0, 3, 6]
+
+/// A turn is `face * 3 + kind`: kind 0 is clockwise, 1 a half turn, 2 anticlockwise.
+pub fn turn(face: u8, kind: u8) -> u8 { face * 3 + kind }
+
+/// Where sticker `at` lands after one clockwise turn of `face`.
+pub fn quarter(face: u8, at: u8) -> u8 {
+    if at / 9 == face { return face * 9 + SPIN[(at % 9).to_u64()] }
+    for i in 0..12 {
+        if RINGS[face.to_u64()][i] == at { return RINGS[face.to_u64()][(i + 3) % 12] }
+    }
+    at
+}
+
+/// Where sticker `at` lands after turn `m`.
+pub fn dest(m: u8, at: u8) -> u8 {
+    let p: u8 = at
+    for _i in 0..(m % 3 + 1) { p = quarter(m / 3, p) }
+    p
+}
+
+pub fn apply(mut s: [u8; 54], m: u8) {
+    let old: [u8; 54] = s
+    for i in 0..54 { s[dest(m, i.to_u8()).to_u64()] = old[i] }
+}
+
+pub fn solved() -> [u8; 54] {
+    let s: [u8; 54] = [0; 54]
+    for i in 0..54 { s[i] = (i / 9).to_u8() }
+    s
+}
+
+pub fn is_solved(s: [u8; 54]) -> bool {
+    for i in 0..54 { if s[i] != (i / 9).to_u8() { return false } }
+    true
+}

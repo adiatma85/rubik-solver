@@ -1,0 +1,9 @@
+/// Reads a Rubik's cube from photos and solves it the beginner way. Compiled to WebAssembly for `web/`.
+Package {
+    name: "rubik"
+    src: "src"
+    entry: "cube.wasm.root"
+    caps: []
+    test_caps: []
+    ffi: Ffi { symbols: ["cube_*"] }
+}

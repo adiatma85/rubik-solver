@@ -1,0 +1,61 @@
+/// What JavaScript can call. A slice arrives as a pointer and a length.
+namespace cube.wasm
+
+/// Finds the face in an RGBA photo. Writes its four corners and returns how many stickers it saw.
+@export("cube_detect")
+pub fn cube_detect(img: [u8], w: u32, h: u32, mut corners: [f32]) -> u32 {
+    let g: cube.Grid = cube.detect(img, w.to_u64(), h.to_u64())
+    for i in 0..8 { corners[i] = g.corners[i] }
+    g.found
+}
+
+/// Reads nine colours from the face with these corners.
+@export("cube_sample")
+pub fn cube_sample(img: [u8], w: u32, h: u32, corners: [f32], mut rgb: [u8]) -> u32 {
+    cube.sample(img, w.to_u64(), h.to_u64(), corners, mut rgb)
+    0
+}
+
+/// Works out the cube from 54 colours; see `cube.read` for the layout of `out`.
+@export("cube_read")
+pub fn cube_read(rgb: [u8], fixed: [u8], mut out: [u8]) -> u32 {
+    cube.read(rgb, fixed, mut out)
+    out[0].to_u32()
+}
+
+fn load(stickers: [u8]) -> [u8; 54] {
+    let s: [u8; 54] = [0; 54]
+    for i in 0..54 { s[i] = stickers[i] }
+    s
+}
+
+/// Why the cube is impossible, or 0; see `cube.fault`.
+@export("cube_fault")
+pub fn cube_fault(stickers: [u8]) -> u32 { cube.fault(load(stickers)) }
+
+/// Solves the cube into `out` and returns how many bytes it wrote, or 0 if it could not.
+@export("cube_solve")
+pub fn cube_solve(stickers: [u8], mut out: [u8]) -> u32 {
+    let s: [u8; 54] = load(stickers)
+    if cube.fault(s) != 0 { return 0 }
+    let r: cube.Run = cube.solve(s)
+    if r.out.len() > out.len() || !cube.is_solved(r.s) { return 0 }
+    for i in 0..r.out.len() { out[i] = r.out[i] }
+    r.out.len().to_u32()
+}
+
+/// Only here so the compiler keeps the functions above.
+@export("cube_root")
+pub fn root(flag: u32) -> u32 {
+    if flag == 0x4355_4245 {
+        let none: [u8; 1] = [0]
+        let spare: [u8; 1] = [0]
+        let at: [f32; 1] = [0.0]
+        let _ = cube_detect(none, 0, 0, mut at)
+        let _ = cube_sample(none, 0, 0, at, mut spare)
+        let _ = cube_read(none, none, mut spare)
+        let _ = cube_fault(none)
+        let _ = cube_solve(none, mut spare)
+    }
+    flag
+}

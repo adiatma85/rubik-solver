@@ -1,0 +1,39 @@
+namespace cube
+
+fn scrambled(seed: u64) -> [u8; 54] {
+    let s: [u8; 54] = solved()
+    let x: u64 = seed * 7919 + 12345
+    for _i in 0..40 {
+        x = (x * 1103515245 + 12345) % 2147483648
+        apply(mut s, ((x / 65536) % 18).to_u8())
+    }
+    s
+}
+
+test "a solved cube needs no turns" {
+    assert fault(solved()) == 0
+    assert solve(solved()).out.len() == 0
+}
+
+test "random cubes come out solved" {
+    for seed in 0..25 {
+        let s: [u8; 54] = scrambled(seed)
+        assert fault(s) == 0
+        assert is_solved(solve(s).s)
+    }
+}
+
+test "impossible cubes are named" {
+    let flipped: [u8; 54] = solved()
+    flipped[7] = F; flipped[19] = U
+    assert fault(flipped) == 6
+    let twisted: [u8; 54] = solved()
+    twisted[8] = R; twisted[9] = F; twisted[20] = U
+    assert fault(twisted) == 7
+    let swapped: [u8; 54] = solved()
+    swapped[19] = R; swapped[10] = F
+    assert fault(swapped) == 8
+    let painted: [u8; 54] = solved()
+    painted[0] = D
+    assert fault(painted) == 1
+}

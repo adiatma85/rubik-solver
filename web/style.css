@@ -1,0 +1,80 @@
+:root { --ground: #0b4fb3; --deep: #083b87; --ink: #fff; --soft: #cfe0fb; --yellow: #ffd500; --black: #10131a; color-scheme: dark }
+* { box-sizing: border-box; min-width: 0 }
+[hidden] { display: none !important }
+body { margin: 0; background: var(--ground); color: var(--ink); font: 16px/1.5 Rubik, system-ui, sans-serif; overflow-x: clip }
+header, main, footer { max-width: 1240px; margin: auto; padding-inline: max(4vw, 16px) }
+header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 24px; padding-block: 24px 16px }
+h1 { font-size: clamp(28px, 4vw, 40px); line-height: 1.05; margin: 0 }
+h2 { font-size: 22px; line-height: 1.2; margin: 0 0 6px }
+p { margin: 0 0 14px; max-width: 65ch; color: var(--soft) }
+p b { color: var(--ink) }
+a { color: inherit }
+footer { padding-block: 32px; font-size: 14px; color: var(--soft) }
+
+main { display: grid; gap: 40px 48px; grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); grid-template-areas: "photos player" "stages stages" "notation notation" }
+#photos { grid-area: photos } #player { grid-area: player } #stages { grid-area: stages } #notation { grid-area: notation }
+@media (max-width: 860px) { main { grid-template-columns: minmax(0, 1fr); grid-template-areas: "photos" "player" "stages" "notation" } }
+
+button, .button, select { font: inherit; font-weight: 500; min-height: 44px; padding: 9px 18px; border: 0; border-radius: 8px; background: var(--ink); color: var(--black); cursor: pointer; display: inline-flex; align-items: center; justify-content: center }
+.main, .button:not(.quiet) { background: var(--yellow) }
+.quiet { background: var(--deep); color: var(--ink) }
+button:disabled { opacity: .45; cursor: default }
+:focus-visible, input[type=file]:focus-visible + *, input:focus-visible + span { outline: 3px solid var(--yellow); outline-offset: 2px }
+input[type=file] { position: absolute; width: 1px; height: 1px; opacity: 0 }
+.row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center }
+
+#engines { border: 0; padding: 0; margin: 0; display: flex; align-items: center }
+#engines legend { float: left; margin-right: 10px; color: var(--soft) }
+#engines input { position: absolute; opacity: 0 }
+#engines span { display: block; padding: 10px 18px; background: var(--deep); cursor: pointer }
+#engines label:first-of-type span { border-radius: 8px 0 0 8px } #engines label:last-of-type span { border-radius: 0 8px 8px 0 }
+#engines input:checked + span { background: var(--ink); color: var(--black); font-weight: 500 }
+
+#slots { list-style: none; margin: 0 0 16px; padding: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px }
+#slots button { position: relative; width: 100%; aspect-ratio: 1; padding: 0; overflow: hidden; background: var(--deep); color: var(--ink); flex-direction: column; font-size: 15px; line-height: 1.25 }
+#slots canvas { position: absolute; inset: 0; width: 100%; height: 100% }
+#slots i { width: 30px; height: 30px; border-radius: 6px; margin-bottom: 8px; border: 3px solid var(--black) }
+#slots small { font-size: 13px; color: var(--soft); font-weight: 400 }
+#slots .bad { box-shadow: inset 0 0 0 4px var(--yellow) }
+#slots .bad::after { content: "Set the corners"; position: absolute; inset: auto 0 0; background: var(--yellow); color: var(--black); font-size: 13px; padding: 4px }
+#photos.over #slots { outline: 3px dashed var(--yellow); outline-offset: 6px }
+#status { margin-top: 14px; color: var(--ink) }
+#choices { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 10px }
+#choices button { padding: 10px; background: var(--deep) }
+#choices [aria-pressed=true] { box-shadow: inset 0 0 0 3px var(--yellow) }
+.net { display: grid; grid-template-columns: repeat(12, 1fr); gap: 1px; width: 100% }
+.net i { aspect-ratio: 1; border-radius: 1px }
+
+#scene { height: clamp(290px, 34vw, 390px); display: grid; place-items: center; perspective: 1100px; touch-action: none; cursor: grab; overflow: hidden }
+#cube { --s: clamp(50px, 5.4vw, 68px); width: 0; height: 0; transform-style: preserve-3d }
+.cubie { position: absolute; transform-style: preserve-3d }
+.cubie b { position: absolute; width: var(--s); height: var(--s); margin: calc(var(--s) / -2); background: var(--black); border-radius: 7%; padding: 5%; backface-visibility: hidden }
+.cubie b i { display: block; width: 100%; height: 100%; border-radius: 12% }
+.view { justify-content: space-between; margin-bottom: 14px; color: var(--soft) }
+.now { min-height: 212px }
+#explain { min-height: 4.5em }
+#recipe { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px }
+#recipe button { min-height: 40px; min-width: 40px; padding: 4px 8px; background: var(--deep); color: var(--ink) }
+#recipe .past { opacity: .55 } #recipe .on { background: var(--yellow); color: var(--black); opacity: 1 }
+#spoken { min-height: 1.5em; color: var(--ink) }
+#scrub { width: 100%; height: 32px; accent-color: var(--yellow) }
+.controls button { min-width: 84px }
+.speed { margin-left: auto; color: var(--soft) } .speed select { margin-left: 6px }
+
+#stage-list { list-style: none; padding: 0; margin: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 10px }
+#stage-list button { width: 100%; height: 100%; text-align: left; flex-direction: column; align-items: flex-start; justify-content: flex-start; padding: 14px 16px; background: var(--deep); color: var(--ink); font-weight: 400; line-height: 1.4 }
+#stage-list strong { display: block; font-size: 17px; margin-bottom: 4px }
+#stage-list span { color: var(--soft); font-size: 15px }
+#stage-list em { display: block; font-style: normal; font-size: 14px; margin-top: 8px }
+#stage-list [aria-current] { background: var(--ink); color: var(--black) } #stage-list [aria-current] span { color: #3a4456 }
+
+dialog { width: min(680px, calc(100vw - 24px)); max-height: calc(100dvh - 24px); border: 0; border-radius: 12px; background: var(--deep); color: var(--ink); padding: 20px }
+dialog::backdrop { background: #041c42cc }
+#stage-photo { position: relative; touch-action: none; margin-bottom: 14px }
+#stage-photo canvas { display: block; width: 100%; max-height: 56dvh; object-fit: contain; background: var(--black) }
+#overlay { position: absolute; inset: 0; width: 100%; height: 100% }
+#overlay .cell { stroke: var(--black); cursor: pointer } #overlay .cell.on { stroke: var(--yellow) }
+#overlay .corner { fill: var(--yellow); fill-opacity: .35; stroke: var(--yellow); cursor: move }
+#overlay .edge { fill: none; stroke: var(--yellow) }
+#palette { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 8px; margin-bottom: 16px }
+#palette button { padding: 0; font-size: 13px; color: var(--black) }

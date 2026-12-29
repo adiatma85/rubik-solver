@@ -1,0 +1,5 @@
+.DS_Store
+.blood/
+node_modules/
+build/
+target/

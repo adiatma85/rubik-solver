@@ -1,0 +1,380 @@
+/// The beginner method: seven stages, each one a short recipe repeated until its goal is met.
+/// The cube never turns in your hands: yellow stays on top (U), green in front (F).
+///
+/// The answer is a list of bytes. A byte under 18 is a turn. `STEP` starts a new step and is
+/// followed by four bytes: stage, what the step does, and the two faces it is about.
+namespace cube
+
+pub const STEP: u8 = 250
+
+/// The four side faces, in the order you meet them turning the cube to the left.
+const SIDES: [u8; 4] = [2, 1, 5, 4]
+/// For side `k`: the top sticker of its top edge, and of its top right corner.
+const TOP_EDGE: [u8; 4] = [7, 5, 1, 3]
+const TOP_CORNER: [u8; 4] = [8, 2, 0, 6]
+/// The same on the bottom face.
+const LOW_EDGE: [u8; 4] = [28, 32, 34, 30]
+const LOW_CORNER: [u8; 4] = [29, 35, 33, 27]
+
+/// Recipes are written for the front face; `Run.recipe` turns them to face any side.
+/// R U R' U'
+const TRIGGER: [u8; 4] = [3, 0, 5, 2]
+/// U R U' R' U' F' U F
+const TO_RIGHT: [u8; 8] = [0, 3, 2, 5, 2, 8, 0, 6]
+/// U' L' U L U F U' F'
+const TO_LEFT: [u8; 8] = [2, 14, 0, 12, 0, 6, 2, 8]
+/// F R U R' U' F'
+const CROSS: [u8; 6] = [6, 3, 0, 5, 2, 8]
+/// R U R' U R U2 R'
+const SUNE: [u8; 7] = [3, 0, 5, 0, 3, 1, 5]
+/// U R U' L' U R' U' L
+const CYCLE: [u8; 8] = [0, 3, 2, 14, 0, 5, 2, 12]
+/// R' D' R D
+const TWIST: [u8; 4] = [5, 11, 3, 9]
+
+pub struct Run {
+    s: [u8; 54]
+    out: Vec<u8>
+}
+
+pub fn side(k: u64) -> u8 { SIDES[k % 4] }
+
+pub fn Run.at(r: Run, i: u8) -> u8 { r.s[i.to_u64()] }
+
+pub fn Run.step(mut r: Run, stage: u8, kind: u8, a: u8, b: u8) {
+    r.out.push(STEP); r.out.push(stage); r.out.push(kind); r.out.push(a); r.out.push(b)
+}
+
+pub fn Run.go(mut r: Run, m: u8) {
+    apply(mut r.s, m)
+    r.out.push(m)
+}
+
+/// Turn the top layer `n` quarter turns clockwise, as one turn.
+pub fn Run.spin_top(mut r: Run, n: u64) {
+    if n % 4 != 0 { r.go((n % 4 - 1).to_u8()) }
+}
+
+/// Turn `m`, written for the front face, as it is when side `k` is the front.
+pub fn facing(m: u8, k: u64) -> u8 {
+    let face: u8 = match m / 3 {
+        2 => side(k),
+        1 => side(k + 1),
+        5 => side(k + 2),
+        4 => side(k + 3),
+        f => f,
+    }
+    turn(face, m % 3)
+}
+
+pub fn Run.recipe(mut r: Run, moves: [u8], k: u64) {
+    for i in 0..moves.len() { r.go(facing(moves[i], k)) }
+}
+
+// ── 1. White cross ──────────────────────────────────────────────────────────────────────────────
+
+/// The edge sticker at `n` (0..24), two for each edge place.
+fn edge_sticker(n: u64) -> u8 { EDGES[n / 2][n % 2] }
+
+fn edge_number(at: u8) -> u64 {
+    for n in 0..24 { if edge_sticker(n) == at { return n } }
+    0
+}
+
+/// Where the white sticker of the white edge with side colour `c` is now.
+fn find_white_edge(s: [u8; 54], c: u8) -> u64 {
+    for n in 0..24 {
+        let other: u64 = if n % 2 == 0 { n + 1 } else { n - 1 }
+        if s[edge_sticker(n).to_u64()] == D && s[edge_sticker(other).to_u64()] == c { return n }
+    }
+    0
+}
+
+/// The shortest turns that bring the edges of `sides` home, by breadth-first search over where
+/// their white stickers are.
+fn bring_home(s: [u8; 54], sides: Vec<u64>, table: [u64; 432]) -> Vec<u8> {
+    let start: u64 = 0
+    let goal: u64 = 0
+    let size: u64 = 1
+    for k in sides {
+        start += find_white_edge(s, side(k)) * size
+        goal += edge_number(LOW_EDGE[k]) * size
+        size *= 24
+    }
+    let none: u64 = 0xffff_ffff
+    let from: Vec<u64> = Vec.filled(size, none)
+    let queue: Vec<u64> = [start]
+    from[start] = start * 32 + 31
+    let head: u64 = 0
+    while head < queue.len() && from[goal] == none {
+        let here: u64 = queue[head]
+        head += 1
+        for m in 0..18 {
+            let next: u64 = 0
+            let rest: u64 = here
+            let scale: u64 = 1
+            while scale < size {
+                next += table[m * 24 + rest % 24] * scale
+                rest = rest / 24
+                scale *= 24
+            }
+            if from[next] == none {
+                from[next] = here * 32 + m
+                queue.push(next)
+            }
+        }
+    }
+    let path: Vec<u8> = []
+    let p: u64 = goal
+    while p != start {
+        path.push((from[p] % 32).to_u8())
+        p = from[p] / 32
+    }
+    path.reverse()
+    path
+}
+
+pub fn Run.white_cross(mut r: Run) {
+    let table: [u64; 432] = [0; 432]
+    for m in 0..18 {
+        for n in 0..24 { table[m * 24 + n] = edge_number(dest(m.to_u8(), edge_sticker(n))) }
+    }
+    let done: Vec<u64> = []
+    while done.len() < 4 {
+        // Whichever edge is quickest to place goes next.
+        let best: Vec<u8> = []
+        let pick: u64 = 9
+        for k in 0..4 {
+            if !done.contains(k) {
+                let sides: Vec<u64> = done.clone()
+                sides.push(k)
+                let path: Vec<u8> = bring_home(r.s, sides, table)
+                if pick == 9 || path.len() < best.len() {
+                    pick = k
+                    best = path
+                }
+            }
+        }
+        if best.len() > 0 {
+            r.step(1, 1, side(pick), D)
+            for i in 0..best.len() { r.go(best[i]) }
+        }
+        done.push(pick)
+    }
+}
+
+// ── 2. White corners ────────────────────────────────────────────────────────────────────────────
+
+fn low_corner_ok(s: [u8; 54], k: u64) -> bool {
+    s[LOW_CORNER[k].to_u64()] == D && s[(side(k) * 9 + 8).to_u64()] == side(k)
+}
+
+/// The slot the white corner above side `k` belongs in, or 9 if that corner has no white.
+fn corner_slot(s: [u8; 54], k: u64) -> u64 {
+    let a: u8 = s[TOP_CORNER[k].to_u64()]
+    let b: u8 = s[(side(k) * 9 + 2).to_u64()]
+    let c: u8 = s[(side(k + 1) * 9).to_u64()]
+    if a != D && b != D && c != D { return 9 }
+    for t in 0..4 {
+        let x: u8 = side(t)
+        let y: u8 = side(t + 1)
+        if (a == x || b == x || c == x) && (a == y || b == y || c == y) { return t }
+    }
+    9
+}
+
+/// How many times R U R' U' must run to drop the corner above slot `k` into it.
+fn trigger_count(s0: [u8; 54], k: u64) -> u64 {
+    let s: [u8; 54] = s0
+    for n in 1..6 {
+        for i in 0..4 { apply(mut s, facing(TRIGGER[i], k)) }
+        if low_corner_ok(s, k) { return n }
+    }
+    9
+}
+
+pub fn Run.white_corners(mut r: Run) {
+    for _guard in 0..12 {
+        let cost: u64 = 99
+        let slot: u64 = 0
+        let spin: u64 = 0
+        let times: u64 = 0
+        for k in 0..4 {
+            let t: u64 = corner_slot(r.s, k)
+            if t < 4 {
+                let n: u64 = (k + 4 - t) % 4
+                let s: [u8; 54] = r.s
+                if n > 0 { apply(mut s, (n - 1).to_u8()) }
+                let reps: u64 = trigger_count(s, t)
+                let c: u64 = reps * 4 + (if n > 0 { 1 } else { 0 })
+                if c < cost { cost = c; slot = t; spin = n; times = reps }
+            }
+        }
+        let kind: u8 = 2
+        if cost == 99 {
+            // No white corner on top: lift a misplaced one out of the bottom layer.
+            slot = 9
+            for k in 0..4 { if slot == 9 && !low_corner_ok(r.s, k) { slot = k } }
+            if slot == 9 { return }
+            kind = 3
+            times = 1
+        }
+        r.step(2, kind, side(slot), side(slot + 1))
+        r.spin_top(spin)
+        for _i in 1..times { r.recipe(TRIGGER, slot) }
+        // The last U' only matters when the trigger repeats.
+        r.recipe(TRIGGER[0..3], slot)
+    }
+}
+
+// ── 3. Middle layer ─────────────────────────────────────────────────────────────────────────────
+
+fn middle_ok(s: [u8; 54], k: u64) -> bool {
+    s[(side(k) * 9 + 5).to_u64()] == side(k) && s[(side(k + 1) * 9 + 3).to_u64()] == side(k + 1)
+}
+
+pub fn Run.middle_layer(mut r: Run) {
+    for _guard in 0..12 {
+        let spin: u64 = 9
+        let front: u64 = 0
+        let right: bool = true
+        for k in 0..4 {
+            let a: u8 = r.at(side(k) * 9 + 1)
+            let b: u8 = r.at(TOP_EDGE[k])
+            if a != U && b != U {
+                for t in 0..4 {
+                    let n: u64 = (k + 4 - t) % 4
+                    if side(t) == a && n < spin {
+                        spin = n
+                        front = t
+                        right = side(t + 1) == b
+                    }
+                }
+            }
+        }
+        if spin == 9 {
+            // Every top edge has yellow: push a wrong one out of the middle layer.
+            front = 9
+            for k in 0..4 { if front == 9 && !middle_ok(r.s, k) { front = k } }
+            if front == 9 { return }
+            r.step(3, 6, side(front), side(front + 1))
+            r.recipe(TO_RIGHT, front)
+        } else {
+            r.step(3, if right { 4 } else { 5 }, side(front), if right { side(front + 1) } else { side(front + 3) })
+            r.spin_top(spin)
+            r.recipe(if right { TO_RIGHT } else { TO_LEFT }, front)
+        }
+    }
+}
+
+// ── 4. Yellow cross ─────────────────────────────────────────────────────────────────────────────
+
+pub fn Run.yellow_cross(mut r: Run) {
+    for _guard in 0..4 {
+        let up: u64 = 0
+        for k in 0..4 { if r.at(TOP_EDGE[k]) == U { up += 1 } }
+        if up == 4 { return }
+        let front: u64 = 0
+        let kind: u8 = 7
+        for k in 0..4 {
+            let left: bool = r.at(TOP_EDGE[(k + 3) % 4]) == U
+            if left && r.at(TOP_EDGE[(k + 2) % 4]) == U { front = k; kind = 8 }
+            if left && r.at(TOP_EDGE[(k + 1) % 4]) == U && kind == 7 { front = k; kind = 9 }
+        }
+        r.step(4, kind, side(front), U)
+        r.recipe(CROSS, front)
+    }
+}
+
+// ── 5. Match the cross to the sides ─────────────────────────────────────────────────────────────
+
+/// How far to turn the top so that all four edges match their sides, or 9 if no turn does it.
+fn edges_offset(s: [u8; 54]) -> u64 {
+    for n in 0..4 {
+        let ok: bool = true
+        for k in 0..4 { if s[(side(k + n) * 9 + 1).to_u64()] != side(k) { ok = false } }
+        if ok { return n }
+    }
+    9
+}
+
+pub fn Run.match_cross(mut r: Run) {
+    for _guard in 0..4 {
+        let n: u64 = edges_offset(r.s)
+        if n < 4 {
+            if n > 0 {
+                r.step(5, 11, U, U)
+                r.spin_top(n)
+            }
+            return
+        }
+        let front: u64 = 0
+        for k in 0..4 {
+            let s: [u8; 54] = r.s
+            for i in 0..7 { apply(mut s, facing(SUNE[i], k)) }
+            if edges_offset(s) < 4 { front = k }
+        }
+        r.step(5, 10, side(front), U)
+        r.recipe(SUNE, front)
+    }
+}
+
+// ── 6. Yellow corners to their places ───────────────────────────────────────────────────────────
+
+fn top_corner_placed(s: [u8; 54], k: u64) -> bool {
+    let a: u8 = s[TOP_CORNER[k].to_u64()]
+    let b: u8 = s[(side(k) * 9 + 2).to_u64()]
+    let c: u8 = s[(side(k + 1) * 9).to_u64()]
+    let x: u8 = side(k)
+    let y: u8 = side(k + 1)
+    (a == x || b == x || c == x) && (a == y || b == y || c == y)
+}
+
+pub fn Run.place_corners(mut r: Run) {
+    for _guard in 0..5 {
+        let placed: u64 = 0
+        let front: u64 = 0
+        for k in 0..4 { if top_corner_placed(r.s, k) { placed += 1; front = k } }
+        if placed == 4 { return }
+        r.step(6, if placed > 0 { 12 } else { 13 }, side(front), side(front + 1))
+        r.recipe(CYCLE, front)
+    }
+}
+
+// ── 7. Twist the yellow corners ─────────────────────────────────────────────────────────────────
+
+pub fn Run.twist_corners(mut r: Run) {
+    let front: u64 = 9
+    for k in 0..4 { if front == 9 && r.at(TOP_CORNER[k]) != U { front = k } }
+    if front == 9 { return }
+    for _guard in 0..4 {
+        // The next unfinished corner comes to the same spot; the front never changes.
+        let n: u64 = 0
+        while n < 4 && r.at(TOP_CORNER[(front + n) % 4]) == U { n += 1 }
+        if n < 4 {
+            r.step(7, 14, side(front), side(front + 1))
+            r.spin_top(n)
+            while r.at(TOP_CORNER[front]) != U && r.out.len() < 2000 {
+                r.recipe(TWIST, front)
+                r.recipe(TWIST, front)
+            }
+        }
+    }
+    let n: u64 = edges_offset(r.s)
+    if n > 0 && n < 4 {
+        r.step(7, 15, U, U)
+        r.spin_top(n)
+    }
+}
+
+pub fn solve(s: [u8; 54]) -> Run {
+    let r: Run = Run { s, out: [] }
+    r.white_cross()
+    r.white_corners()
+    r.middle_layer()
+    r.yellow_cross()
+    r.match_cross()
+    r.place_corners()
+    r.twist_corners()
+    r
+}

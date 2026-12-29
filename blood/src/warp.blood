@@ -1,0 +1,69 @@
+/// A perspective map from the cube face (cells one unit apart, centre at 0,0) to photo pixels.
+namespace cube
+
+@derive(Copy)
+pub struct Warp { h: [f64; 8] }
+
+pub fn Warp.x(w: Warp, u: f64, v: f64) -> f64 {
+    (w.h[0] * u + w.h[1] * v + w.h[2]) / (w.h[6] * u + w.h[7] * v + 1.0)
+}
+
+pub fn Warp.y(w: Warp, u: f64, v: f64) -> f64 {
+    (w.h[3] * u + w.h[4] * v + w.h[5]) / (w.h[6] * u + w.h[7] * v + 1.0)
+}
+
+/// The least-squares map through pairs `(u, v, x, y)`. `stiff` discourages perspective, which
+/// matters when only a few stickers were found.
+pub fn fit_warp(points: [f64], stiff: f64) -> Warp {
+    // Normal equations for the eight unknowns, with the right-hand side in column 8.
+    let a: [f64; 72] = [0.0; 72]
+    for p in 0..points.len() / 4 {
+        let u: f64 = points[p * 4]
+        let v: f64 = points[p * 4 + 1]
+        let x: f64 = points[p * 4 + 2]
+        let y: f64 = points[p * 4 + 3]
+        let one: [f64; 9] = [u, v, 1.0, 0.0, 0.0, 0.0, -u * x, -v * x, x]
+        let two: [f64; 9] = [0.0, 0.0, 0.0, u, v, 1.0, -u * y, -v * y, y]
+        for i in 0..8 {
+            for j in 0..9 { a[i * 9 + j] += one[i] * one[j] + two[i] * two[j] }
+        }
+    }
+    a[6 * 9 + 6] += stiff
+    a[7 * 9 + 7] += stiff
+    for c in 0..8 {
+        let best: u64 = c
+        for i in c..8 { if a[i * 9 + c].abs() > a[best * 9 + c].abs() { best = i } }
+        for j in 0..9 {
+            let t: f64 = a[c * 9 + j]
+            a[c * 9 + j] = a[best * 9 + j]
+            a[best * 9 + j] = t
+        }
+        let d: f64 = a[c * 9 + c]
+        if d.abs() > 0.000000001 {
+            for j in 0..9 { a[c * 9 + j] = a[c * 9 + j] / d }
+            for i in 0..8 {
+                if i != c {
+                    let f: f64 = a[i * 9 + c]
+                    for j in 0..9 { a[i * 9 + j] -= f * a[c * 9 + j] }
+                }
+            }
+        }
+    }
+    let h: [f64; 8] = [0.0; 8]
+    for i in 0..8 { h[i] = a[i * 9 + 8] }
+    Warp { h }
+}
+
+/// The map whose outer corners (top left, top right, bottom right, bottom left) are `c`.
+pub fn warp_from_corners(c: [f32]) -> Warp {
+    let us: [f64; 4] = [-1.5, 1.5, 1.5, -1.5]
+    let vs: [f64; 4] = [-1.5, -1.5, 1.5, 1.5]
+    let p: [f64; 16] = [0.0; 16]
+    for i in 0..4 {
+        p[i * 4] = us[i]
+        p[i * 4 + 1] = vs[i]
+        p[i * 4 + 2] = c[i * 2].to_f64()
+        p[i * 4 + 3] = c[i * 2 + 1].to_f64()
+    }
+    fit_warp(p, 0.0)
+}

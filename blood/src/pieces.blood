@@ -1,0 +1,85 @@
+/// The twenty movable pieces, and whether a set of stickers could be a real cube.
+namespace cube
+
+/// Edge places: the U/D sticker first, or the F/B one for the middle layer.
+pub const EDGES: [[u8; 2]; 12] = [
+    [5, 10], [7, 19], [3, 37], [1, 46], [32, 16], [28, 25],
+    [30, 43], [34, 52], [23, 12], [21, 41], [50, 39], [48, 14],
+]
+
+/// Corner places: the U/D sticker first, then clockwise.
+pub const CORNERS: [[u8; 3]; 8] = [
+    [8, 9, 20], [6, 18, 38], [0, 36, 47], [2, 45, 11],
+    [29, 26, 15], [27, 44, 24], [33, 53, 42], [35, 17, 51],
+]
+
+/// Which edge has these two colours, times two, plus one if they are the other way round. 99 if none.
+pub fn edge_id(a: u8, b: u8) -> u8 {
+    for i in 0..12 {
+        let x: u8 = EDGES[i][0] / 9
+        let y: u8 = EDGES[i][1] / 9
+        if a == x && b == y { return i.to_u8() * 2 }
+        if a == y && b == x { return i.to_u8() * 2 + 1 }
+    }
+    99
+}
+
+/// Which corner has these three colours, times three, plus its twist. 99 if none.
+pub fn corner_id(a: u8, b: u8, c: u8) -> u8 {
+    for i in 0..8 {
+        let x: u8 = CORNERS[i][0] / 9
+        let y: u8 = CORNERS[i][1] / 9
+        let z: u8 = CORNERS[i][2] / 9
+        if a == x && b == y && c == z { return i.to_u8() * 3 }
+        if c == x && a == y && b == z { return i.to_u8() * 3 + 1 }
+        if b == x && c == y && a == z { return i.to_u8() * 3 + 2 }
+    }
+    99
+}
+
+/// Why these stickers cannot be a cube, or 0 if they can.
+/// 1 wrong colour count, 2 wrong centres, 3 no such edge, 4 no such corner,
+/// 5 a piece appears twice, 6 one edge flipped, 7 one corner twisted, 8 two pieces swapped.
+pub fn fault(s: [u8; 54]) -> u32 {
+    let count: [u8; 6] = [0; 6]
+    for i in 0..54 {
+        if s[i] > 5 { return 1 }
+        count[s[i].to_u64()] += 1
+    }
+    for i in 0..6 { if count[i] != 9 { return 1 } }
+    for i in 0..6 { if s[i * 9 + 4] != i.to_u8() { return 2 } }
+
+    let ep: [u8; 12] = [0; 12]
+    let cp: [u8; 8] = [0; 8]
+    let flips: u8 = 0
+    let twists: u8 = 0
+    for i in 0..12 {
+        let id: u8 = edge_id(s[EDGES[i][0].to_u64()], s[EDGES[i][1].to_u64()])
+        if id == 99 { return 3 }
+        ep[i] = id / 2
+        flips += id % 2
+    }
+    for i in 0..8 {
+        let id: u8 = corner_id(s[CORNERS[i][0].to_u64()], s[CORNERS[i][1].to_u64()], s[CORNERS[i][2].to_u64()])
+        if id == 99 { return 4 }
+        cp[i] = id / 3
+        twists += id % 3
+    }
+    let swaps: u64 = 0
+    for i in 0..12 {
+        for j in 0..i {
+            if ep[i] == ep[j] { return 5 }
+            if ep[i] < ep[j] { swaps += 1 }
+        }
+    }
+    for i in 0..8 {
+        for j in 0..i {
+            if cp[i] == cp[j] { return 5 }
+            if cp[i] < cp[j] { swaps += 1 }
+        }
+    }
+    if flips % 2 != 0 { return 6 }
+    if twists % 3 != 0 { return 7 }
+    if swaps % 2 != 0 { return 8 }
+    0
+}
