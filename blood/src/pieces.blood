@@ -37,6 +37,8 @@ pub fn corner_id(a: u8, b: u8, c: u8) -> u8 {
     99
 }
 
+pub const TWISTED_CORNER: u32 = 7
+
 /// Why these stickers cannot be a cube, or 0 if they can.
 /// 1 wrong colour count, 2 wrong centres, 3 no such edge, 4 no such corner,
 /// 5 a piece appears twice, 6 one edge flipped, 7 one corner twisted, 8 two pieces swapped.

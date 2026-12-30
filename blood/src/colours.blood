@@ -121,10 +121,11 @@ fn fits_so_far(s: [u8; 54], depth: u8) -> bool {
     true
 }
 
-/// Try the photo of each face at each of four angles, keeping only real cubes in `fits`.
-fn assemble(colours: [u8; 54], photo_of: [u64; 6], mut now: Fit, depth: u8, mut fits: Vec<Fit>) {
+/// Try the photo of each face at each of four angles, keeping in `fits` only cubes with the fault
+/// `want`, where 0 is a real cube.
+fn assemble(colours: [u8; 54], photo_of: [u64; 6], want: u32, mut now: Fit, depth: u8, mut fits: Vec<Fit>) {
     if depth == 6 {
-        if fault(now.s) != 0 { return }
+        if fault(now.s) != want { return }
         for i in 0..fits.len() {
             let same: bool = true
             for k in 0..54 { if fits[i].s[k] != now.s[k] { same = false } }
@@ -143,7 +144,7 @@ fn assemble(colours: [u8; 54], photo_of: [u64; 6], mut now: Fit, depth: u8, mut 
         now.turns[photo] = t
         if fits_so_far(now.s, depth) {
             if t != 0 { now.moved += 1 }
-            assemble(colours, photo_of, mut now, depth + 1, mut fits)
+            assemble(colours, photo_of, want, mut now, depth + 1, mut fits)
             if t != 0 { now.moved -= 1 }
         }
     }
@@ -154,8 +155,8 @@ fn assemble(colours: [u8; 54], photo_of: [u64; 6], mut now: Fit, depth: u8, mut 
 const NAMINGS: u64 = 60
 const REPAIR_NAMINGS: u64 = 4
 
-/// The cubes for these stickers under naming `new_names`. Keeps the new names only if one fits.
-fn refit(mut colours: [u8; 54], mut names: [u8; 6], fixed: [u8], new_names: [u8; 6]) -> Vec<Fit> {
+/// The cubes with the fault `want` for these stickers under naming `new_names`. Keeps the new names only if one fits.
+fn refit(mut colours: [u8; 54], mut names: [u8; 6], fixed: [u8], new_names: [u8; 6], want: u32) -> Vec<Fit> {
     let renamed: [u8; 6] = [0; 6]
     let photo_of: [u64; 6] = [0; 6]
     for p in 0..6 {
@@ -164,15 +165,15 @@ fn refit(mut colours: [u8; 54], mut names: [u8; 6], fixed: [u8], new_names: [u8;
     }
     let new_colours: [u8; 54] = colours
     for i in 0..54 { if fixed[i] == LOOSE { new_colours[i] = renamed[colours[i].to_u64()] } }
-    let fits: Vec<Fit> = all_fits(new_colours, photo_of)
+    let fits: Vec<Fit> = all_fits(new_colours, photo_of, want)
     if fits.len() > 0 { colours = new_colours; names = new_names }
     fits
 }
 
-fn all_fits(colours: [u8; 54], photo_of: [u64; 6]) -> Vec<Fit> {
+fn all_fits(colours: [u8; 54], photo_of: [u64; 6], want: u32) -> Vec<Fit> {
     let fits: Vec<Fit> = []
     let now: Fit = Fit { s: [0; 54], turns: [0; 6], moved: 0 }
-    assemble(colours, photo_of, mut now, 0, mut fits)
+    assemble(colours, photo_of, want, mut now, 0, mut fits)
     fits
 }
 
@@ -183,7 +184,7 @@ struct Swap { i: u64, j: u64, cost: f32 }
 /// `out` receives: status, number of possible cubes, stickers changed to make it work, then
 /// 54 colours as photographed, the face of each photo, and for each possible cube its 54
 /// stickers and how far each photo had to be turned. Status 0 is a cube, 1 none fits, 2 two
-/// centres look alike.
+/// centres look alike, 3 a cube with one corner twisted.
 pub fn read(rgb: [u8], fixed: [u8], mut out: [u8]) {
     let c: [Lab; 54] = [Lab { l: 0.0, a: 0.0, b: 0.0 }; 54]
     for i in 0..54 { c[i] = lab(rgb[i * 3], rgb[i * 3 + 1], rgb[i * 3 + 2]) }
@@ -263,7 +264,16 @@ pub fn read(rgb: [u8], fixed: [u8], mut out: [u8]) {
     let fits: Vec<Fit> = []
     let few: u64 = std.num.min(namings.len(), REPAIR_NAMINGS)
     for r in 0..namings.len() {
-        if fits.len() == 0 { fits = refit(mut colours, mut names, fixed, namings[r].names) }
+        if fits.len() == 0 { fits = refit(mut colours, mut names, fixed, namings[r].names, 0) }
+    }
+    // Misread colours rarely leave twenty real pieces with one twisted, so believe that before
+    // trying to repair anything.
+    let twisted: bool = false
+    for r in 0..namings.len() {
+        if fits.len() == 0 {
+            fits = refit(mut colours, mut names, fixed, namings[r].names, TWISTED_CORNER)
+            twisted = fits.len() > 0
+        }
     }
     if fits.len() == 0 {
         // No cube has these stickers, so some pair was read the wrong way round. Try the least
@@ -284,7 +294,7 @@ pub fn read(rgb: [u8], fixed: [u8], mut out: [u8]) {
                 if fits.len() == 0 {
                     let trial: [u8; 54] = colours
                     exchange(mut trial, swaps[a])
-                    fits = refit(mut trial, mut names, fixed, namings[r].names)
+                    fits = refit(mut trial, mut names, fixed, namings[r].names, 0)
                     if fits.len() > 0 { colours = trial; changed = 2 }
                 }
             }
@@ -296,7 +306,7 @@ pub fn read(rgb: [u8], fixed: [u8], mut out: [u8]) {
                         let trial: [u8; 54] = colours
                         exchange(mut trial, swaps[a])
                         exchange(mut trial, swaps[b])
-                        fits = refit(mut trial, mut names, fixed, namings[r].names)
+                        fits = refit(mut trial, mut names, fixed, namings[r].names, 0)
                         if fits.len() > 0 { colours = trial; changed = 4 }
                     }
                 }
@@ -304,7 +314,7 @@ pub fn read(rgb: [u8], fixed: [u8], mut out: [u8]) {
         }
     }
 
-    out[0] = if fits.len() > 0 { 0 } else if alike { 2 } else { 1 }
+    out[0] = if twisted { 3 } else if fits.len() > 0 { 0 } else if alike { 2 } else { 1 }
     out[1] = std.num.min(fits.len(), MAX_FITS).to_u8()
     out[2] = changed
     for i in 0..54 { out[3 + i] = colours[i] }
