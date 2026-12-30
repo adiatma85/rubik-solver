@@ -1,6 +1,7 @@
 /// Finding the nine stickers of a cube face in a photo.
 ///
-/// 1. Mark every pixel where the colour changes sharply.
+/// 1. Mark every pixel where the colour changes sharply. In some tries also mark faint dark lines:
+///    between two stickers of one colour there may be little more.
 /// 2. The calm areas between the marks are blobs; keep the ones shaped like a square.
 /// 3. Look for blobs that sit on a 3x3 lattice. A few may be missing: glare and logos hide them.
 namespace cube
@@ -13,6 +14,15 @@ pub struct Grid { corners: [f32; 8], found: u32 }
 /// How sharp a change counts as an edge. A dim photo needs a low bar, a noisy one a high bar.
 const BARS: [i32; 5] = [12, 20, 32, 48, 72]
 const MAX_BLOBS: u64 = 120
+/// How much darker than both its sides a faint line is, added up along `2 * ALONG + 1` pixels and
+/// over the three channels.
+const FAINT: [i32; 3] = [20, 40, 80]
+const ALONG: u64 = 4
+/// The bar for sharp changes that goes with the faint lines.
+const FAINT_BAR: i32 = 8
+/// What a slanted face costs, against stickers found. The rows of a keyboard are staggered, so its
+/// keys make a slanted face; a cube held up to the camera does not.
+const SLANT_COSTS: f64 = 6.0
 
 fn is_edge(img: [u8], w: u64, i: u64, bar: i32) -> bool {
     for c in 0..3 {
@@ -23,13 +33,58 @@ fn is_edge(img: [u8], w: u64, i: u64, bar: i32) -> bool {
     false
 }
 
-fn square_blobs(img: [u8], w: u64, h: u64, bar: i32) -> Vec<Blob> {
-    let seen: Vec<u8> = Vec.filled(w * h, 1)
+/// 1 where the colour changes by more than `bar` and at the border of the photo, else 0.
+fn sharp_marks(img: [u8], w: u64, h: u64, bar: i32) -> Vec<u8> {
+    let marks: Vec<u8> = Vec.filled(w * h, 1)
     for y in 1..h - 1 {
         for x in 1..w - 1 {
-            if !is_edge(img, w, y * w + x, bar) { seen[y * w + x] = 0 }
+            if !is_edge(img, w, y * w + x, bar) { marks[y * w + x] = 0 }
         }
     }
+    marks
+}
+
+/// The light of pixel `i` and its neighbours on both sides, `step` apart.
+fn light_along(light: [i32], i: u64, step: u64) -> i32 {
+    let sum: i32 = 0
+    for k in 0..2 * ALONG + 1 { sum += light[i + k * step - ALONG * step] }
+    sum
+}
+
+/// Whether pixel `i` is on a dark line, across or down. Adding up the pixels along the line tells
+/// it from noise, which does not continue.
+fn is_line(light: [i32], w: u64, i: u64, faint: i32) -> bool {
+    let down: i32 = light_along(light, i, w) + faint
+    if light_along(light, i - 2, w) > down && light_along(light, i + 2, w) > down { return true }
+    let across: i32 = light_along(light, i, 1) + faint
+    light_along(light, i - 2 * w, 1) > across && light_along(light, i + 2 * w, 1) > across
+}
+
+/// Sharp changes and faint lines together, made thicker to close the holes in them.
+fn faint_marks(img: [u8], w: u64, h: u64, faint: i32) -> Vec<u8> {
+    let light: Vec<i32> = Vec.filled(w * h, 0)
+    for i in 0..w * h { light[i] = img[i * 4].to_i32() + img[i * 4 + 1].to_i32() + img[i * 4 + 2].to_i32() }
+    let marks: Vec<u8> = sharp_marks(img, w, h, FAINT_BAR)
+    if w > 2 * ALONG && h > 2 * ALONG {
+        for y in ALONG..h - ALONG {
+            for x in ALONG..w - ALONG {
+                let i: u64 = y * w + x
+                if marks[i] == 0 && is_line(light, w, i, faint) { marks[i] = 1 }
+            }
+        }
+    }
+    for _pass in 0..2 {
+        // 2 is a mark made in this pass, which must not spread until the next.
+        for i in w..w * (h - 1) {
+            if marks[i] == 0 && (marks[i - 1] == 1 || marks[i + 1] == 1 || marks[i - w] == 1 || marks[i + w] == 1) { marks[i] = 2 }
+        }
+        for i in 0..w * h { if marks[i] == 2 { marks[i] = 1 } }
+    }
+    marks
+}
+
+/// The square areas between the marks.
+fn square_blobs(mut seen: Vec<u8>, w: u64, h: u64) -> Vec<Blob> {
     let total: f64 = (w * h).to_f64()
     let blobs: Vec<Blob> = []
     let todo: Vec<u64> = []
@@ -85,55 +140,66 @@ fn blob_near(blobs: Vec<Blob>, x: f64, y: f64, reach: f64, area: f64) -> u64 {
     best
 }
 
+@derive(Copy)
+struct Found { corners: [f32; 8], found: u32, score: f64 }
+
 pub fn detect(img: [u8], w: u64, h: u64) -> Grid {
-    let best: Grid = Grid { corners: [0.0; 8], found: 0 }
-    let top: f64 = 0.0
+    let best: Found = Found { corners: [0.0; 8], found: 0, score: 0.0 }
     let short: f64 = (if w < h { w } else { h }).to_f64()
-    for bar in 0..5 {
-        let blobs: Vec<Blob> = square_blobs(img, w, h, BARS[bar])
-        for a in 0..blobs.len() {
-            let o: Blob = blobs[a]
-            let size: f64 = o.area.sqrt()
-            for b in 0..blobs.len() {
-                // `right` is the step to the next column, `down` to the next row.
-                let ux: f64 = blobs[b].x - o.x
-                let uy: f64 = blobs[b].y - o.y
-                let ul: f64 = (ux * ux + uy * uy).sqrt()
-                if ux > 0.0 && uy.abs() <= ux && ul > size * 0.9 && ul < size * 2.2 {
-                    for c in 0..blobs.len() {
-                        let vx: f64 = blobs[c].x - o.x
-                        let vy: f64 = blobs[c].y - o.y
-                        let vl: f64 = (vx * vx + vy * vy).sqrt()
-                        let lean: f64 = (ux * vx + uy * vy).abs()
-                        if vy > 0.0 && vl > ul * 0.6 && vl < ul * 1.6 && lean < ul * vl * 0.45 {
-                            for cell in 0..9 {
-                                // Suppose blob `a` is this cell of the face; are the others there?
-                                let ox: f64 = (cell % 3).to_f64()
-                                let oy: f64 = (cell / 3).to_f64()
-                                let points: Vec<f64> = []
-                                let miss: f64 = 0.0
-                                for k in 0..9 {
-                                    let i: f64 = (k % 3).to_f64() - ox
-                                    let j: f64 = (k / 3).to_f64() - oy
-                                    let px: f64 = o.x + ux * i + vx * j
-                                    let py: f64 = o.y + uy * i + vy * j
-                                    let hit: u64 = blob_near(blobs, px, py, ul * 0.3, o.area)
-                                    if hit < blobs.len() {
-                                        let q: Blob = blobs[hit]
-                                        let off: f64 = (q.x - px) * (q.x - px) + (q.y - py) * (q.y - py)
-                                        miss += off.sqrt() / ul
-                                        points.push((k % 3).to_f64() - 1.0)
-                                        points.push((k / 3).to_f64() - 1.0)
-                                        points.push(q.x)
-                                        points.push(q.y)
-                                    }
+    for n in 0..8 {
+        let marks: Vec<u8> = if n < 5 { sharp_marks(img, w, h, BARS[n]) } else { faint_marks(img, w, h, FAINT[n - 5]) }
+        best = find_face(square_blobs(mut marks, w, h), short, best)
+    }
+    Grid { corners: best.corners, found: best.found }
+}
+
+/// The most convincing 3x3 lattice among the blobs, or `best` if none is more convincing.
+fn find_face(blobs: Vec<Blob>, short: f64, best: Found) -> Found {
+    let top: Found = best
+    for a in 0..blobs.len() {
+        let o: Blob = blobs[a]
+        let size: f64 = o.area.sqrt()
+        // A whole row or column may be missing, so `b` and `c` can also be two steps away.
+        for b in 0..blobs.len() * 2 {
+            // `u` is the step to the next column, `v` to the next row.
+            let across: f64 = (b % 2 + 1).to_f64()
+            let ux: f64 = (blobs[b / 2].x - o.x) / across
+            let uy: f64 = (blobs[b / 2].y - o.y) / across
+            let ul: f64 = (ux * ux + uy * uy).sqrt()
+            if ux > 0.0 && uy.abs() <= ux && ul > size * 0.9 && ul < size * 2.2 {
+                for c in 0..blobs.len() * 2 {
+                    let along: f64 = (c % 2 + 1).to_f64()
+                    let vx: f64 = (blobs[c / 2].x - o.x) / along
+                    let vy: f64 = (blobs[c / 2].y - o.y) / along
+                    let vl: f64 = (vx * vx + vy * vy).sqrt()
+                    let lean: f64 = (ux * vx + uy * vy).abs()
+                    if vy > 0.0 && vl > ul * 0.6 && vl < ul * 1.6 && lean < ul * vl * 0.45 {
+                        for cell in 0..9 {
+                            // Suppose blob `a` is this cell of the face; are the others there?
+                            let ox: f64 = (cell % 3).to_f64()
+                            let oy: f64 = (cell / 3).to_f64()
+                            let points: Vec<f64> = []
+                            let miss: f64 = 0.0
+                            for k in 0..9 {
+                                let i: f64 = (k % 3).to_f64() - ox
+                                let j: f64 = (k / 3).to_f64() - oy
+                                let px: f64 = o.x + ux * i + vx * j
+                                let py: f64 = o.y + uy * i + vy * j
+                                let hit: u64 = blob_near(blobs, px, py, ul * 0.3, o.area)
+                                if hit < blobs.len() {
+                                    let q: Blob = blobs[hit]
+                                    let off: f64 = (q.x - px) * (q.x - px) + (q.y - py) * (q.y - py)
+                                    miss += off.sqrt() / ul
+                                    points.push((k % 3).to_f64() - 1.0)
+                                    points.push((k / 3).to_f64() - 1.0)
+                                    points.push(q.x)
+                                    points.push(q.y)
                                 }
-                                let n: f64 = (points.len() / 4).to_f64()
-                                let score: f64 = n - 2.0 * miss / n + ul / short
-                                if n >= 6.0 && score > top {
-                                    top = score
-                                    best = Grid { corners: outline(points), found: n.to_u32() }
-                                }
+                            }
+                            let n: f64 = (points.len() / 4).to_f64()
+                            let score: f64 = n - 2.0 * miss / n + ul / short - SLANT_COSTS * lean / (ul * vl)
+                            if n >= 6.0 && score > top.score {
+                                top = Found { corners: outline(points), found: n.to_u32(), score }
                             }
                         }
                     }
@@ -141,7 +207,7 @@ pub fn detect(img: [u8], w: u64, h: u64) -> Grid {
             }
         }
     }
-    best
+    top
 }
 
 /// The outer corners of the face whose sticker centres are `points`.

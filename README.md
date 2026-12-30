@@ -19,7 +19,7 @@ Each step has a file of the same name in `rust/src` and `blood/src`.
 | `detect` | Finds the 3x3 grid of stickers in a photo |
 | `warp` | Corrects for a photo taken at an angle |
 | `colours` | Names all 54 colours together, and works out how each photo was turned |
-| `pieces` | Knows the 20 pieces of a cube, and spots impossible cubes |
+| `pieces` | Knows the 20 pieces of a cube, and spots impossible cubes, such as one with a twisted corner |
 | `moves` | Turns the faces |
 | `solver` | The seven-stage beginner method |
 

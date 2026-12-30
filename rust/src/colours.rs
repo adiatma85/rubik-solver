@@ -5,7 +5,7 @@
 //! usually gives pieces that exist. Those rules settle most stickers a camera gets wrong.
 
 use crate::moves::{B, D, F, L, R, Stickers, U};
-use crate::pieces::{CORNERS, EDGES, check, corner, edge};
+use crate::pieces::{CORNERS, EDGES, Fault, check, corner, edge};
 
 /// In `fixed`, a sticker nobody has set by hand.
 pub const LOOSE: u8 = 255;
@@ -119,10 +119,11 @@ fn fits_so_far(s: &Stickers, depth: usize) -> bool {
             .all(|c| corner(s[c[0]], s[c[1]], s[c[2]]).is_some_and(|p| insert(&mut corners, p.id)))
 }
 
-/// Try the photo of each face at each of four angles, keeping only real cubes in `fits`.
-fn assemble(colours: &Stickers, photo_of: &[usize; 6], now: &mut Fit, depth: usize, fits: &mut Vec<Fit>) {
+/// Try the photo of each face at each of four angles, keeping in `fits` only real cubes, or only
+/// those with the fault `want`.
+fn assemble(colours: &Stickers, photo_of: &[usize; 6], want: Option<Fault>, now: &mut Fit, depth: usize, fits: &mut Vec<Fit>) {
     if depth == 6 {
-        if check(&now.s).is_err() {
+        if check(&now.s).err() != want {
             return;
         }
         // Look up the index first: holding `&mut` to an entry would stop us from pushing.
@@ -141,7 +142,7 @@ fn assemble(colours: &Stickers, photo_of: &[usize; 6], now: &mut Fit, depth: usi
         }
         now.turns[photo] = turns;
         if fits_so_far(&now.s, depth) {
-            assemble(colours, photo_of, now, depth + 1, fits);
+            assemble(colours, photo_of, want, now, depth + 1, fits);
         }
     }
     now.turns[photo] = 0;
@@ -161,6 +162,8 @@ pub struct Reading {
     pub names: [u8; 6],
     /// Every cube the photos could be, the one needing the fewest photos turned first.
     pub fits: Vec<Fit>,
+    /// The cubes in `fits` have every piece, but one corner is twisted in its place.
+    pub twisted: bool,
     /// How many stickers were changed to make a cube possible.
     pub changed: u8,
     /// Two centres have nearly the same colour, so a face may have been photographed twice.
@@ -168,8 +171,8 @@ pub struct Reading {
 }
 
 impl Reading {
-    /// The first of `namings` under which these colours make a cube.
-    fn refit(&self, namings: &[[u8; 6]], fixed: &[u8]) -> Option<Reading> {
+    /// The first of `namings` under which these colours make a cube, or one with the fault `want`.
+    fn refit(&self, namings: &[[u8; 6]], fixed: &[u8], want: Option<Fault>) -> Option<Reading> {
         namings.iter().find_map(|&names| {
             // What each colour is called under the new naming.
             let mut renamed = [0; 6];
@@ -180,19 +183,19 @@ impl Reading {
                 if fixed[i] == LOOSE { renamed[self.colours[i] as usize] } else { self.colours[i] }
             });
             let mut fits = Vec::new();
-            assemble(&colours, &photos(&names), &mut Fit { s: [0; 54], turns: [0; 6] }, 0, &mut fits);
-            if fits.is_empty() { None } else { Some(Reading { colours, names, fits, ..*self }) }
+            assemble(&colours, &photos(&names), want, &mut Fit { s: [0; 54], turns: [0; 6] }, 0, &mut fits);
+            if fits.is_empty() { None } else { Some(Reading { colours, names, fits, twisted: want.is_some(), ..*self }) }
         })
     }
 
     /// The layout JavaScript reads: status, number of possible cubes, stickers changed, then 54
     /// colours as photographed, the face of each photo, and for each possible cube its 54
     /// stickers and how far each photo was turned. Status 0 is a cube, 1 none fits, 2 two
-    /// centres look alike.
+    /// centres look alike, 3 a cube with one corner twisted.
     pub fn write(&self, out: &mut [u8]) {
         let fits = &self.fits[..self.fits.len().min(MAX_FITS)];
         let status = match (fits.is_empty(), self.alike) {
-            (false, _) => 0,
+            (false, _) => if self.twisted { 3 } else { 0 },
             (true, false) => 1,
             (true, true) => 2,
         };
@@ -309,8 +312,14 @@ pub fn read(rgb: &[u8], fixed: &[u8]) -> Reading {
     }
 
     let alike = (0..6).any(|p| (0..p).any(|q| centres[p].gap(centres[q]) < 4.0));
-    let plain = Reading { colours, names, fits: Vec::new(), changed: 0, alike };
-    let mut reading = plain.refit(&namings, fixed).or_else(|| repair(&plain, &judge, &namings)).unwrap_or(plain);
+    let plain = Reading { colours, names, fits: Vec::new(), twisted: false, changed: 0, alike };
+    // Misread colours rarely leave twenty real pieces with one twisted, so believe that before
+    // trying to repair anything.
+    let mut reading = plain
+        .refit(&namings, fixed, None)
+        .or_else(|| plain.refit(&namings, fixed, Some(Fault::TwistedCorner)))
+        .or_else(|| repair(&plain, &judge, &namings))
+        .unwrap_or(plain);
     reading.fits.sort_by_key(Fit::moved);
     reading
 }
@@ -328,7 +337,7 @@ fn repair(plain: &Reading, judge: &Judge, namings: &[[u8; 6]]) -> Option<Reading
         for &(i, j) in pairs {
             trial.colours.swap(i, j);
         }
-        trial.refit(&namings[..namings.len().min(REPAIR_NAMINGS)], judge.fixed)
+        trial.refit(&namings[..namings.len().min(REPAIR_NAMINGS)], judge.fixed, None)
     };
     let single = swaps.iter().take(400).find_map(|&a| attempt(&[a]));
     single.or_else(|| {

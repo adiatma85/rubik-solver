@@ -302,17 +302,41 @@ function refresh() {
   drawSlots()
 }
 
+// A cube with one twisted corner needs one twisted back, and any corner will do: take the top one
+// at the front right. Returns the cube after that, and which way the corner has to go.
+function untwist(stickers) {
+  const [top, right, front] = [8, 9, 20]
+  const way = (word, a, b, c) => {
+    const s = stickers.slice()
+    s[top] = stickers[a]; s[right] = stickers[b]; s[front] = stickers[c]
+    return { word, stickers: s, shows: [s[top], s[right], s[front]].map(c => COLOURS[c]) }
+  }
+  return [way('clockwise', front, top, right), way('anticlockwise', right, front, top)].find(w => !engine.fault(w.stickers))
+}
+
+// Plays the solution of the chosen cube, once its corner is twisted back if it has to be.
+function loadReading() {
+  const { stickers } = reading.cubes[choice]
+  if (reading.status !== 3) return load(stickers, 'Your cube')
+  const { word, stickers: mended, shows: [top, right, front] } = untwist(stickers)
+  say(`${reading.cubes.length > 1 ? 'Choose the cube that matches yours. ' : ''}One corner of your cube is twisted in its place, so no turns can solve it. `
+    + `Hold it with yellow on top and green at the front. Twist the top corner at the front right a third of a turn ${word}, by hand, `
+    + `until it shows ${top} on top, ${front} at the front and ${right} on the right. Then press Play.`)
+  load(mended, 'Your cube, corner twisted back')
+}
+
 function explainReading() {
   shuffled = null
   const lost = photos.filter(p => !p.found).length
+  const several = reading.cubes.length > 1
+  if (several) drawChoices()
+  $('choices').hidden = !several
+  if (reading.status === 3) return loadReading()
   if (reading.status === 0) {
-    const several = reading.cubes.length > 1
     say(several
       ? `These photos fit ${reading.cubes.length} different cubes. Choose the one that matches yours: yellow is the top square, green the one below it.`
       : reading.changed ? `Solved. ${reading.changed} stickers were hard to tell apart, so check that the cube matches yours.` : 'Got it. Check that the cube matches yours, then press Play.')
-    $('choices').hidden = !several
-    if (several) drawChoices()
-    load(reading.cubes[choice].stickers, 'Your cube')
+    loadReading()
     return
   }
   const count = Array(6).fill(0)
@@ -339,7 +363,7 @@ function drawChoices() {
       net.append(s)
     })
     b.append(net)
-    b.onclick = () => { choice = n; drawChoices(); load(c.stickers, 'Your cube') }
+    b.onclick = () => { choice = n; drawChoices(); loadReading() }
     return b
   }))
 }
